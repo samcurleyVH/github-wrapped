@@ -52,6 +52,10 @@ export function RecapView({ username, year }: RecapViewProps) {
         });
         const body = (await res.json()) as Recap & ApiErrorPayload;
 
+        if (controller.signal.aborted) {
+          return;
+        }
+
         if (!res.ok) {
           setState({
             status: "error",
