@@ -374,14 +374,19 @@ describe("GitHub client caching & safety", () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            data: { viewer: { login: "octocat" }, user: restrictedPayload },
+            data: {
+              viewer: { id: "U_octocat", login: "octocat" },
+              user: restrictedPayload,
+            },
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         ),
       )
       .mockResolvedValueOnce(
         new Response(
-          JSON.stringify({ data: { viewer: restrictedPayload } }),
+          JSON.stringify({
+            data: { viewer: { id: "U_octocat", ...restrictedPayload } },
+          }),
           { status: 200, headers: { "content-type": "application/json" } },
         ),
       )
@@ -390,7 +395,6 @@ describe("GitHub client caching & safety", () => {
           JSON.stringify({
             data: {
               prs: { issueCount: 45 },
-              reviews: { issueCount: 12 },
               issues: { issueCount: 30 },
               viewer: {
                 repositories: {
@@ -452,6 +456,12 @@ describe("GitHub client caching & safety", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
+    // Verify the 3rd GraphQL request filters commit history by viewerId.
+    const thirdCallBody = JSON.parse(
+      String(fetchMock.mock.calls[2]?.[1]?.body ?? "{}"),
+    ) as { variables?: { viewerId?: string } };
+    expect(thirdCallBody.variables?.viewerId).toBe("U_octocat");
+
     expect(snapshot.repositories).toHaveLength(2);
     expect(snapshot.repositories?.[1]).toMatchObject({
       nameWithOwner: "octocat/private-app",
@@ -461,9 +471,137 @@ describe("GitHub client caching & safety", () => {
     });
     expect(snapshot.supplementalPrivateActivity).toEqual({
       pullRequests: 45,
-      reviews: 12,
       issues: 30,
       repositoriesCreated: 1,
     });
+  });
+
+  it("does not cache degraded private fallback snapshots and surfaces a warning", async () => {
+    const cache = new TtlCache<ContributionSnapshot>({ ttlMs: 60_000 });
+    const restrictedPayload = {
+      login: "octocat",
+      name: "Octocat",
+      contributionsCollection: {
+        hasAnyRestrictedContributions: true,
+        restrictedContributionsCount: 100,
+        totalCommitContributions: 2,
+        contributionCalendar: {
+          weeks: [
+            {
+              contributionDays: [{ date: "2026-01-10", contributionCount: 102 }],
+            },
+          ],
+        },
+        commitContributionsByRepository: [],
+      },
+    };
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      // Call 1: user query
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: {
+              viewer: { id: "U_octocat", login: "octocat" },
+              user: restrictedPayload,
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      // Call 2: viewer retry
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: { viewer: { id: "U_octocat", ...restrictedPayload } },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      // Call 3: private fallback returns partial GraphQL errors
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: { viewer: { repositories: { nodes: [] } } },
+            errors: [{ type: "FORBIDDEN", message: "Resource not accessible" }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    const snapshot = await fetchContributionSnapshot({
+      username: "octocat",
+      year: 2026,
+      token: "github_pat_degraded_private",
+      fetchImpl: fetchMock,
+      cache,
+    });
+
+    expect(snapshot.warnings).toContain(
+      "Private repository breakdown was partially unavailable; showing available metadata.",
+    );
+    // Degraded fallback must NOT be written into the TTL cache.
+    expect(cache.size).toBe(0);
+  });
+
+  it("rejects partial public baseline payloads and never caches them", async () => {
+    const cache = new TtlCache<PublicRepoBaseline[]>({ ttlMs: 60_000 });
+    const partialErrorFetch = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            vite: {
+              nameWithOwner: "vitejs/vite",
+              url: "https://github.com/vitejs/vite",
+              stargazerCount: 72000,
+              defaultBranchRef: { target: { history: { totalCount: 1850 } } },
+            },
+            react: null,
+            nextjs: null,
+          },
+          errors: [{ type: "INTERNAL", message: "Transient repo lookup failure" }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    await expect(
+      fetchPublicBaselines({
+        year: 2026,
+        token: "github_pat_partial_baseline",
+        fetchImpl: partialErrorFetch,
+        cache,
+      }),
+    ).rejects.toMatchObject({ code: "UPSTREAM_ERROR", status: 502 });
+    expect(cache.size).toBe(0);
+
+    const missingRepoFetch = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            vite: {
+              nameWithOwner: "vitejs/vite",
+              url: "https://github.com/vitejs/vite",
+              stargazerCount: 72000,
+              defaultBranchRef: { target: { history: { totalCount: 1850 } } },
+            },
+            react: null,
+            nextjs: null,
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    await expect(
+      fetchPublicBaselines({
+        year: 2026,
+        token: "github_pat_partial_baseline",
+        fetchImpl: missingRepoFetch,
+        cache,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE", status: 502 });
+    expect(cache.size).toBe(0);
   });
 });

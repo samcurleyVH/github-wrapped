@@ -10,6 +10,7 @@ import "server-only";
 export const CONTRIBUTION_CALENDAR_QUERY = /* GraphQL */ `
   query ContributionCalendar($login: String!, $from: DateTime!, $to: DateTime!) {
     viewer {
+      id
       login
     }
     user(login: $login) {
@@ -62,6 +63,7 @@ export const CONTRIBUTION_CALENDAR_QUERY = /* GraphQL */ `
 export const VIEWER_CONTRIBUTION_QUERY = /* GraphQL */ `
   query ViewerContributionCalendar($from: DateTime!, $to: DateTime!) {
     viewer {
+      id
       login
       name
       contributionsCollection(from: $from, to: $to) {
@@ -112,14 +114,11 @@ export const VIEWER_PRIVATE_REPOS_QUERY = /* GraphQL */ `
   query ViewerPrivateRepositories(
     $since: GitTimestamp!
     $until: GitTimestamp!
+    $viewerId: ID!
     $prQuery: String!
-    $reviewQuery: String!
     $issueQuery: String!
   ) {
     prs: search(query: $prQuery, type: ISSUE) {
-      issueCount
-    }
-    reviews: search(query: $reviewQuery, type: ISSUE) {
       issueCount
     }
     issues: search(query: $issueQuery, type: ISSUE) {
@@ -154,7 +153,7 @@ export const VIEWER_PRIVATE_REPOS_QUERY = /* GraphQL */ `
           defaultBranchRef {
             target {
               ... on Commit {
-                history(since: $since, until: $until) {
+                history(since: $since, until: $until, author: { id: $viewerId }) {
                   totalCount
                 }
               }

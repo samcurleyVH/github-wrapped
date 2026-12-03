@@ -44,7 +44,6 @@ export interface PublicRepoBaseline {
 
 export interface SupplementalPrivateActivity {
   pullRequests?: number;
-  reviews?: number;
   issues?: number;
   repositoriesCreated?: number;
 }

@@ -583,8 +583,8 @@ function RecapContent({ recap }: { recap: Recap }) {
               )}
               {recap.includesPrivateRepoHistory && (
                 <p className="mt-4 text-[11px] leading-relaxed text-zinc-500">
-                  Private repository counts reflect default-branch commit
-                  history in private repos accessible to your local token
+                  Private repository counts reflect your authored default-branch
+                  commits in private repos accessible to your local token
                   (metadata &amp; counts only; no source code is read).
                 </p>
               )}

@@ -92,10 +92,11 @@ describe("Rung 2 Guardrail: Metadata-Only GraphQL Query Safety", () => {
       "message",
       "messageHeadline",
       "messageBody",
-      "author",
-      "committer",
+      "email",
       "oid",
     ];
+
+    const forbiddenSelectionBlocks = ["author", "committer"];
 
     for (const [name, rawQuery] of exportedQueries) {
       const query = stripGraphQLComments(rawQuery);
@@ -104,6 +105,13 @@ describe("Rung 2 Guardrail: Metadata-Only GraphQL Query Safety", () => {
         expect(
           fieldRegex.test(query),
           `${name} must never request forbidden field "${field}"`,
+        ).toBe(false);
+      }
+      for (const block of forbiddenSelectionBlocks) {
+        const selectionRegex = new RegExp(`\\b${block}\\s*\\{`, "i");
+        expect(
+          selectionRegex.test(query),
+          `${name} must never select "${block} { ... }" PII fields`,
         ).toBe(false);
       }
     }

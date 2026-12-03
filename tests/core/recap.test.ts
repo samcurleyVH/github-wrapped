@@ -576,13 +576,12 @@ describe("computeRecap", () => {
         commits: 4,
         pullRequests: 1,
         issues: 0,
-        reviews: 0,
+        reviews: 3,
         repositoriesCreated: 1,
         restrictedContributions: 495,
       },
       supplementalPrivateActivity: {
         pullRequests: 120,
-        reviews: 15,
         issues: 40,
         repositoriesCreated: 12,
       },
@@ -619,10 +618,10 @@ describe("computeRecap", () => {
       commits: 304,
       pullRequests: 120,
       issues: 40,
-      reviews: 15,
+      reviews: 3,
       repositoriesCreated: 13,
-      // 495 - (300 + 119 + 15 + 40 + 12) = 9
-      restrictedContributions: 9,
+      // 495 - (300 + 119 + 40) = 36 (supplementalReposCreated is NOT subtracted)
+      restrictedContributions: 36,
     });
     expect(recap.topRepos.items[0]).toMatchObject({
       nameWithOwner: "private-dev/secret-app",

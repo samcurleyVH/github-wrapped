@@ -61,6 +61,7 @@ interface GraphQLCommitRepoContribution {
 }
 
 interface GraphQLUserContributionNode {
+  id?: string | null;
   login: string;
   name: string | null;
   contributionsCollection: {
@@ -80,6 +81,7 @@ interface GraphQLUserContributionNode {
 
 interface GraphQLCalendarData {
   viewer?: {
+    id?: string | null;
     login?: string | null;
   } | null;
   user: GraphQLUserContributionNode | null;
@@ -109,7 +111,6 @@ interface GraphQLPrivateRepoNode {
 
 interface GraphQLViewerPrivateReposData {
   prs?: { issueCount?: number } | null;
-  reviews?: { issueCount?: number } | null;
   issues?: { issueCount?: number } | null;
   viewer?: {
     repositories?: {
@@ -465,6 +466,9 @@ export async function fetchContributionSnapshot(
   }
 
   let resolvedUser: GraphQLUserContributionNode = user;
+  let viewerId = payload.data?.viewer?.id ?? null;
+  const warnings: string[] = scopeWarning ? [scopeWarning] : [];
+  let degradedFallback = false;
 
   // When querying the authenticated viewer's own profile and GitHub reports restricted
   // private contributions, try querying `viewer` directly so GitHub evaluates private
@@ -482,7 +486,13 @@ export async function fetchContributionSnapshot(
         token,
         fetchImpl: params.fetchImpl,
       });
+      if (viewerResult.payload.errors && viewerResult.payload.errors.length > 0) {
+        degradedFallback = true;
+      }
       const viewerNode = viewerResult.payload.data?.viewer;
+      if (viewerNode?.id) {
+        viewerId = viewerNode.id;
+      }
       if (
         viewerNode &&
         Array.isArray(
@@ -511,7 +521,7 @@ export async function fetchContributionSnapshot(
       ) {
         throw viewerError;
       }
-      // Fall back cleanly to the already-fetched user snapshot.
+      degradedFallback = true;
     }
   }
 
@@ -547,9 +557,12 @@ export async function fetchContributionSnapshot(
   // Fine-Grained PATs do not un-restrict `contributionsCollection` on private repos,
   // but `viewer.repositories(privacy: PRIVATE)` + count-only `search(type: ISSUE)` honor
   // repository read permissions (Metadata, Contents, Pull requests, Issues: Read-only).
+  // Filter default-branch commit history strictly by `author: { id: $viewerId }` so
+  // shared/team private repositories never inflate the user's commit counts.
   if (
     collection.hasAnyRestrictedContributions &&
     viewerLogin &&
+    viewerId &&
     viewerLogin.toLowerCase() === resolvedUser.login.toLowerCase()
   ) {
     try {
@@ -560,13 +573,24 @@ export async function fetchContributionSnapshot(
           variables: {
             since: from,
             until: to,
+            viewerId,
             prQuery: `author:${resolvedUser.login} is:pr created:${dateRange}`,
-            reviewQuery: `reviewed-by:${resolvedUser.login} is:pr created:${dateRange}`,
             issueQuery: `author:${resolvedUser.login} is:issue created:${dateRange}`,
           },
           token,
           fetchImpl: params.fetchImpl,
         });
+
+      const hasPrivateErrors = Boolean(
+        privateReposResult.payload.errors &&
+          privateReposResult.payload.errors.length > 0,
+      );
+      if (hasPrivateErrors) {
+        degradedFallback = true;
+        warnings.push(
+          "Private repository breakdown was partially unavailable; showing available metadata.",
+        );
+      }
 
       const privateData = privateReposResult.payload.data;
       const rawPrivateNodes = privateData?.viewer?.repositories?.nodes;
@@ -593,18 +617,15 @@ export async function fetchContributionSnapshot(
         : 0;
 
       const supplementalPRs = privateData?.prs?.issueCount ?? 0;
-      const supplementalReviews = privateData?.reviews?.issueCount ?? 0;
       const supplementalIssues = privateData?.issues?.issueCount ?? 0;
 
       if (
         supplementalPRs > 0 ||
-        supplementalReviews > 0 ||
         supplementalIssues > 0 ||
         privateReposCreated > 0
       ) {
         supplementalPrivateActivity = {
           pullRequests: supplementalPRs,
-          reviews: supplementalReviews,
           issues: supplementalIssues,
           repositoriesCreated: privateReposCreated,
         };
@@ -616,7 +637,10 @@ export async function fetchContributionSnapshot(
       ) {
         throw privateError;
       }
-      // Degrade cleanly when token lacks optional read permissions on private repos.
+      degradedFallback = true;
+      warnings.push(
+        "Private repository breakdown could not be loaded; showing available metadata.",
+      );
     }
   }
 
@@ -638,15 +662,18 @@ export async function fetchContributionSnapshot(
     },
     ...(supplementalPrivateActivity ? { supplementalPrivateActivity } : {}),
     repositories,
-    ...(scopeWarning ? { warnings: [scopeWarning] } : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
 
-  if (!params.bypassCache) {
+  // Never cache degraded fallback responses so transient errors recover on next request.
+  if (!params.bypassCache && !degradedFallback) {
     cache.set(cacheKey, snapshot);
   }
 
   return snapshot;
 }
+
+const EXPECTED_BASELINE_COUNT = 3;
 
 export async function fetchPublicBaselines(
   params: FetchPublicBaselinesParams,
@@ -673,7 +700,7 @@ export async function fetchPublicBaselines(
       fetchImpl: params.fetchImpl,
     });
 
-  if (payload.errors && payload.errors.length > 0 && !payload.data) {
+  if (payload.errors && payload.errors.length > 0) {
     const rateLimited = payload.errors.find(
       (err) => err.type === "RATE_LIMITED",
     );
@@ -700,6 +727,14 @@ export async function fetchPublicBaselines(
     payload.data?.nextjs,
   ].filter((repo): repo is GraphQLBaselineRepo => Boolean(repo?.nameWithOwner));
 
+  if (rawRepos.length < EXPECTED_BASELINE_COUNT) {
+    throw new GitHubApiError(
+      "INVALID_RESPONSE",
+      502,
+      "GitHub GraphQL returned an incomplete set of public baseline repositories.",
+    );
+  }
+
   const baselines: PublicRepoBaseline[] = rawRepos.map((repo) => ({
     nameWithOwner: repo.nameWithOwner,
     url: repo.url,
@@ -707,7 +742,7 @@ export async function fetchPublicBaselines(
     commitsInYear: repo.defaultBranchRef?.target?.history?.totalCount ?? 0,
   }));
 
-  if (!params.bypassCache && baselines.length > 0) {
+  if (!params.bypassCache) {
     cache.set(cacheKey, baselines);
   }
 

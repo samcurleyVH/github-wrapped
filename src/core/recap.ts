@@ -441,9 +441,6 @@ export function computeRecap(snapshot: ContributionSnapshot): Recap {
   const supplementalPRs = normalizeCount(
     snapshot.supplementalPrivateActivity?.pullRequests,
   );
-  const supplementalReviews = normalizeCount(
-    snapshot.supplementalPrivateActivity?.reviews,
-  );
   const supplementalIssues = normalizeCount(
     snapshot.supplementalPrivateActivity?.issues,
   );
@@ -451,25 +448,23 @@ export function computeRecap(snapshot: ContributionSnapshot): Recap {
     snapshot.supplementalPrivateActivity?.repositoriesCreated,
   );
 
-  // Search totals include both public & private items, so use Math.max to avoid double-counting.
-  // Private repos created is strictly privacy: PRIVATE, so it adds cleanly to public repos created.
+  // Search totals include both public & private items created in the year, so use Math.max
+  // to avoid double-counting. Private repos created is strictly privacy: PRIVATE and adds to
+  // repositoriesCreated without being subtracted from restrictedContributions.
   const pullRequests = Math.max(rawPullRequests, supplementalPRs);
-  const reviews = Math.max(rawReviews, supplementalReviews);
   const issues = Math.max(rawIssues, supplementalIssues);
   const repositoriesCreated = rawReposCreated + supplementalReposCreated;
 
   const resolvedRestrictedDelta =
     privateHistoryCommits +
     (pullRequests - rawPullRequests) +
-    (reviews - rawReviews) +
-    (issues - rawIssues) +
-    supplementalReposCreated;
+    (issues - rawIssues);
 
   const activityMix: ActivityMix = {
     commits: rawCommits + privateHistoryCommits,
     pullRequests,
     issues,
-    reviews,
+    reviews: rawReviews,
     repositoriesCreated,
     restrictedContributions: Math.max(
       0,
