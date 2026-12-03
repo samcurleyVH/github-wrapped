@@ -389,6 +389,9 @@ describe("GitHub client caching & safety", () => {
         new Response(
           JSON.stringify({
             data: {
+              prs: { issueCount: 45 },
+              reviews: { issueCount: 12 },
+              issues: { issueCount: 30 },
               viewer: {
                 repositories: {
                   nodes: [
@@ -396,6 +399,7 @@ describe("GitHub client caching & safety", () => {
                       nameWithOwner: "octocat/private-app",
                       url: "https://github.com/octocat/private-app",
                       isPrivate: true,
+                      createdAt: "2026-03-10T12:00:00Z",
                       primaryLanguage: { name: "Rust", color: "#dea584" },
                       languages: {
                         edges: [
@@ -413,6 +417,18 @@ describe("GitHub client caching & safety", () => {
                       nameWithOwner: "octocat/idle-private",
                       url: "https://github.com/octocat/idle-private",
                       isPrivate: true,
+                      createdAt: "2024-01-01T00:00:00Z",
+                      primaryLanguage: null,
+                      defaultBranchRef: {
+                        target: { history: { totalCount: 0 } },
+                      },
+                    },
+                    {
+                      // Collaborator repo created in 2026 must NOT count toward octocat's repositoriesCreated
+                      nameWithOwner: "someone-else/shared-private",
+                      url: "https://github.com/someone-else/shared-private",
+                      isPrivate: true,
+                      createdAt: "2026-05-01T00:00:00Z",
                       primaryLanguage: null,
                       defaultBranchRef: {
                         target: { history: { totalCount: 0 } },
@@ -442,6 +458,12 @@ describe("GitHub client caching & safety", () => {
       isPrivate: true,
       commits: 180,
       fromPrivateHistory: true,
+    });
+    expect(snapshot.supplementalPrivateActivity).toEqual({
+      pullRequests: 45,
+      reviews: 12,
+      issues: 30,
+      repositoriesCreated: 1,
     });
   });
 });

@@ -6,6 +6,7 @@ import type {
   LanguageSize,
   PublicRepoBaseline,
   RepoContribution,
+  SupplementalPrivateActivity,
 } from "@/core";
 
 import {
@@ -92,6 +93,7 @@ interface GraphQLPrivateRepoNode {
   nameWithOwner: string;
   url: string;
   isPrivate: boolean;
+  createdAt?: string | null;
   primaryLanguage: GraphQLLanguageNode | null;
   languages?: {
     edges?: Array<GraphQLLanguageEdge | null> | null;
@@ -106,6 +108,9 @@ interface GraphQLPrivateRepoNode {
 }
 
 interface GraphQLViewerPrivateReposData {
+  prs?: { issueCount?: number } | null;
+  reviews?: { issueCount?: number } | null;
+  issues?: { issueCount?: number } | null;
   viewer?: {
     repositories?: {
       nodes?: Array<GraphQLPrivateRepoNode | null> | null;
@@ -537,26 +542,35 @@ export async function fetchContributionSnapshot(
     collection.commitContributionsByRepository,
   );
 
+  let supplementalPrivateActivity: SupplementalPrivateActivity | undefined;
+
   // Fine-Grained PATs do not un-restrict `contributionsCollection` on private repos,
-  // but `viewer.repositories(privacy: PRIVATE)` honors repository read permissions
-  // (Metadata: Read-only + Contents: Read-only) and exposes count-only default-branch history.
+  // but `viewer.repositories(privacy: PRIVATE)` + count-only `search(type: ISSUE)` honor
+  // repository read permissions (Metadata, Contents, Pull requests, Issues: Read-only).
   if (
     collection.hasAnyRestrictedContributions &&
     viewerLogin &&
     viewerLogin.toLowerCase() === resolvedUser.login.toLowerCase()
   ) {
     try {
+      const dateRange = `${params.year}-01-01..${params.year}-12-31`;
       const privateReposResult =
         await executeGraphQL<GraphQLViewerPrivateReposData>({
           query: VIEWER_PRIVATE_REPOS_QUERY,
-          variables: { since: from, until: to },
+          variables: {
+            since: from,
+            until: to,
+            prQuery: `author:${resolvedUser.login} is:pr created:${dateRange}`,
+            reviewQuery: `reviewed-by:${resolvedUser.login} is:pr created:${dateRange}`,
+            issueQuery: `author:${resolvedUser.login} is:issue created:${dateRange}`,
+          },
           token,
           fetchImpl: params.fetchImpl,
         });
 
-      const privateRepos = normalizePrivateRepoNodes(
-        privateReposResult.payload.data?.viewer?.repositories?.nodes,
-      );
+      const privateData = privateReposResult.payload.data;
+      const rawPrivateNodes = privateData?.viewer?.repositories?.nodes;
+      const privateRepos = normalizePrivateRepoNodes(rawPrivateNodes);
       const existingKeys = new Set(
         repositories.map((repo) => repo.nameWithOwner.toLowerCase()),
       );
@@ -567,6 +581,34 @@ export async function fetchContributionSnapshot(
           existingKeys.add(privateRepo.nameWithOwner.toLowerCase());
         }
       }
+
+      const ownerPrefix = `${resolvedUser.login.toLowerCase()}/`;
+      const yearPrefix = `${params.year}-`;
+      const privateReposCreated = Array.isArray(rawPrivateNodes)
+        ? rawPrivateNodes.filter(
+            (node) =>
+              node?.nameWithOwner?.toLowerCase().startsWith(ownerPrefix) &&
+              node.createdAt?.startsWith(yearPrefix),
+          ).length
+        : 0;
+
+      const supplementalPRs = privateData?.prs?.issueCount ?? 0;
+      const supplementalReviews = privateData?.reviews?.issueCount ?? 0;
+      const supplementalIssues = privateData?.issues?.issueCount ?? 0;
+
+      if (
+        supplementalPRs > 0 ||
+        supplementalReviews > 0 ||
+        supplementalIssues > 0 ||
+        privateReposCreated > 0
+      ) {
+        supplementalPrivateActivity = {
+          pullRequests: supplementalPRs,
+          reviews: supplementalReviews,
+          issues: supplementalIssues,
+          repositoriesCreated: privateReposCreated,
+        };
+      }
     } catch (privateError) {
       if (
         privateError instanceof GitHubApiError &&
@@ -574,7 +616,7 @@ export async function fetchContributionSnapshot(
       ) {
         throw privateError;
       }
-      // Degrade cleanly when token lacks Contents: Read-only on private repos.
+      // Degrade cleanly when token lacks optional read permissions on private repos.
     }
   }
 
@@ -594,6 +636,7 @@ export async function fetchContributionSnapshot(
       repositoriesCreated: collection.totalRepositoryContributions ?? 0,
       restrictedContributions: collection.restrictedContributionsCount ?? 0,
     },
+    ...(supplementalPrivateActivity ? { supplementalPrivateActivity } : {}),
     repositories,
     ...(scopeWarning ? { warnings: [scopeWarning] } : {}),
   };

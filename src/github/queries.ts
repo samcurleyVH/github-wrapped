@@ -109,7 +109,22 @@ export const VIEWER_CONTRIBUTION_QUERY = /* GraphQL */ `
 `;
 
 export const VIEWER_PRIVATE_REPOS_QUERY = /* GraphQL */ `
-  query ViewerPrivateRepositories($since: GitTimestamp!, $until: GitTimestamp!) {
+  query ViewerPrivateRepositories(
+    $since: GitTimestamp!
+    $until: GitTimestamp!
+    $prQuery: String!
+    $reviewQuery: String!
+    $issueQuery: String!
+  ) {
+    prs: search(query: $prQuery, type: ISSUE) {
+      issueCount
+    }
+    reviews: search(query: $reviewQuery, type: ISSUE) {
+      issueCount
+    }
+    issues: search(query: $issueQuery, type: ISSUE) {
+      issueCount
+    }
     viewer {
       repositories(
         first: 100
@@ -122,6 +137,7 @@ export const VIEWER_PRIVATE_REPOS_QUERY = /* GraphQL */ `
           nameWithOwner
           url
           isPrivate
+          createdAt
           primaryLanguage {
             name
             color

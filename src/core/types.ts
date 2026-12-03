@@ -42,6 +42,13 @@ export interface PublicRepoBaseline {
   commitsInYear: number;
 }
 
+export interface SupplementalPrivateActivity {
+  pullRequests?: number;
+  reviews?: number;
+  issues?: number;
+  repositoriesCreated?: number;
+}
+
 export interface ContributionSnapshot {
   username: string;
   name: string | null;
@@ -52,6 +59,8 @@ export interface ContributionSnapshot {
   asOfDate?: string | null;
   /** Activity totals from GitHub ContributionsCollection. */
   activityCounts?: Partial<ActivityCounts>;
+  /** Supplemental metadata counts resolved when Fine-Grained PAT keeps contributionsCollection restricted. */
+  supplementalPrivateActivity?: SupplementalPrivateActivity;
   /** Active repositories with commit contributions in the requested year. */
   repositories?: readonly RepoContribution[];
   /** Famous public repository baselines fetched for the same year. */

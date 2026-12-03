@@ -428,19 +428,53 @@ export function computeRecap(snapshot: ContributionSnapshot): Recap {
     0,
   );
   const rawCommits = normalizeCount(snapshot.activityCounts?.commits);
+  const rawPullRequests = normalizeCount(snapshot.activityCounts?.pullRequests);
+  const rawIssues = normalizeCount(snapshot.activityCounts?.issues);
+  const rawReviews = normalizeCount(snapshot.activityCounts?.reviews);
+  const rawReposCreated = normalizeCount(
+    snapshot.activityCounts?.repositoriesCreated,
+  );
   const rawRestricted = normalizeCount(
     snapshot.activityCounts?.restrictedContributions,
   );
 
+  const supplementalPRs = normalizeCount(
+    snapshot.supplementalPrivateActivity?.pullRequests,
+  );
+  const supplementalReviews = normalizeCount(
+    snapshot.supplementalPrivateActivity?.reviews,
+  );
+  const supplementalIssues = normalizeCount(
+    snapshot.supplementalPrivateActivity?.issues,
+  );
+  const supplementalReposCreated = normalizeCount(
+    snapshot.supplementalPrivateActivity?.repositoriesCreated,
+  );
+
+  // Search totals include both public & private items, so use Math.max to avoid double-counting.
+  // Private repos created is strictly privacy: PRIVATE, so it adds cleanly to public repos created.
+  const pullRequests = Math.max(rawPullRequests, supplementalPRs);
+  const reviews = Math.max(rawReviews, supplementalReviews);
+  const issues = Math.max(rawIssues, supplementalIssues);
+  const repositoriesCreated = rawReposCreated + supplementalReposCreated;
+
+  const resolvedRestrictedDelta =
+    privateHistoryCommits +
+    (pullRequests - rawPullRequests) +
+    (reviews - rawReviews) +
+    (issues - rawIssues) +
+    supplementalReposCreated;
+
   const activityMix: ActivityMix = {
     commits: rawCommits + privateHistoryCommits,
-    pullRequests: normalizeCount(snapshot.activityCounts?.pullRequests),
-    issues: normalizeCount(snapshot.activityCounts?.issues),
-    reviews: normalizeCount(snapshot.activityCounts?.reviews),
-    repositoriesCreated: normalizeCount(
-      snapshot.activityCounts?.repositoriesCreated,
+    pullRequests,
+    issues,
+    reviews,
+    repositoriesCreated,
+    restrictedContributions: Math.max(
+      0,
+      rawRestricted - resolvedRestrictedDelta,
     ),
-    restrictedContributions: Math.max(0, rawRestricted - privateHistoryCommits),
   };
 
   const persona = computeDeveloperPersona({

@@ -580,6 +580,12 @@ describe("computeRecap", () => {
         repositoriesCreated: 1,
         restrictedContributions: 495,
       },
+      supplementalPrivateActivity: {
+        pullRequests: 120,
+        reviews: 15,
+        issues: 40,
+        repositoriesCreated: 12,
+      },
       repositories: [
         {
           nameWithOwner: "private-dev/public-repo",
@@ -609,8 +615,15 @@ describe("computeRecap", () => {
     });
 
     expect(recap.includesPrivateRepoHistory).toBe(true);
-    expect(recap.activityMix.commits).toBe(304);
-    expect(recap.activityMix.restrictedContributions).toBe(195);
+    expect(recap.activityMix).toEqual({
+      commits: 304,
+      pullRequests: 120,
+      issues: 40,
+      reviews: 15,
+      repositoriesCreated: 13,
+      // 495 - (300 + 119 + 15 + 40 + 12) = 9
+      restrictedContributions: 9,
+    });
     expect(recap.topRepos.items[0]).toMatchObject({
       nameWithOwner: "private-dev/secret-app",
       isPrivate: true,

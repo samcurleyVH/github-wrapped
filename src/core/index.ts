@@ -32,6 +32,7 @@ export type {
   Recap,
   RepoContribution,
   RepoLanguage,
+  SupplementalPrivateActivity,
   TopLanguage,
   TopLanguagesSummary,
   TopRepo,
