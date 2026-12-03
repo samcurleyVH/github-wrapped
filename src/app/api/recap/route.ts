@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { computeRecap } from "@/core";
-import { fetchContributionSnapshot, GitHubApiError } from "@/github";
+import { computeRecap, type PublicRepoBaseline } from "@/core";
+import {
+  fetchContributionSnapshot,
+  fetchPublicBaselines,
+  GitHubApiError,
+} from "@/github";
 
 const GITHUB_USERNAME_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}$/;
 const MIN_GITHUB_YEAR = 2008;
@@ -39,7 +43,8 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const currentYear = new Date().getUTCFullYear();
+  const now = new Date();
+  const currentYear = now.getUTCFullYear();
   const rawYear = searchParams.get("year")?.trim();
   let year = currentYear;
 
@@ -77,7 +82,34 @@ export async function GET(request: NextRequest) {
       username: rawUsername,
       year,
     });
-    const recap = computeRecap(snapshot);
+
+    const warnings = snapshot.warnings ? [...snapshot.warnings] : [];
+    let publicBaselines: PublicRepoBaseline[] = [];
+
+    try {
+      publicBaselines = await fetchPublicBaselines({ year });
+    } catch (baselineError) {
+      if (
+        baselineError instanceof GitHubApiError &&
+        baselineError.code === "OVER_SCOPED_TOKEN"
+      ) {
+        throw baselineError;
+      }
+      warnings.push(
+        "Public repository baseline comparisons are temporarily unavailable.",
+      );
+    }
+
+    const asOfDate =
+      year === currentYear ? now.toISOString().slice(0, 10) : null;
+
+    const recap = computeRecap({
+      ...snapshot,
+      asOfDate,
+      publicBaselines,
+      warnings,
+    });
+
     return NextResponse.json(recap, { status: 200 });
   } catch (error) {
     if (error instanceof GitHubApiError) {

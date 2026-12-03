@@ -68,7 +68,7 @@ describe("Rung 2 Guardrail: Metadata-Only GraphQL Query Safety", () => {
     }
   });
 
-  it("contains zero file, blob, diff, or source-code content fields", () => {
+  it("contains zero file, blob, diff, source-code, or commit-message fields", () => {
     const forbiddenFields = [
       "blob",
       "tree",
@@ -89,6 +89,12 @@ describe("Rung 2 Guardrail: Metadata-Only GraphQL Query Safety", () => {
       "changedFiles",
       "bodyText",
       "bodyHTML",
+      "message",
+      "messageHeadline",
+      "messageBody",
+      "author",
+      "committer",
+      "oid",
     ];
 
     for (const [name, rawQuery] of exportedQueries) {
