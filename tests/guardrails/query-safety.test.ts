@@ -68,7 +68,7 @@ describe("Rung 2 Guardrail: Metadata-Only GraphQL Query Safety", () => {
     }
   });
 
-  it("contains zero file, blob, diff, or source-code content fields", () => {
+  it("contains zero file, blob, diff, source-code, or commit-message fields", () => {
     const forbiddenFields = [
       "blob",
       "tree",
@@ -89,7 +89,14 @@ describe("Rung 2 Guardrail: Metadata-Only GraphQL Query Safety", () => {
       "changedFiles",
       "bodyText",
       "bodyHTML",
+      "message",
+      "messageHeadline",
+      "messageBody",
+      "email",
+      "oid",
     ];
+
+    const forbiddenSelectionBlocks = ["author", "committer"];
 
     for (const [name, rawQuery] of exportedQueries) {
       const query = stripGraphQLComments(rawQuery);
@@ -98,6 +105,13 @@ describe("Rung 2 Guardrail: Metadata-Only GraphQL Query Safety", () => {
         expect(
           fieldRegex.test(query),
           `${name} must never request forbidden field "${field}"`,
+        ).toBe(false);
+      }
+      for (const block of forbiddenSelectionBlocks) {
+        const selectionRegex = new RegExp(`\\b${block}\\s*\\{`, "i");
+        expect(
+          selectionRegex.test(query),
+          `${name} must never select "${block} { ... }" PII fields`,
         ).toBe(false);
       }
     }

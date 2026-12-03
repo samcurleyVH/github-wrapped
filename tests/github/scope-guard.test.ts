@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  clearGitHubCaches,
   fetchContributionSnapshot,
   GitHubApiError,
   inspectTokenScopes,
@@ -8,6 +9,10 @@ import {
 } from "@/github";
 
 describe("scope guard (x-oauth-scopes)", () => {
+  afterEach(() => {
+    clearGitHubCaches();
+  });
+
   it("accepts Fine-Grained PATs with absent or empty x-oauth-scopes", () => {
     expect(inspectTokenScopes(null)).toEqual({
       ok: true,
@@ -68,6 +73,10 @@ describe("scope guard (x-oauth-scopes)", () => {
 });
 
 describe("fetchContributionSnapshot", () => {
+  afterEach(() => {
+    clearGitHubCaches();
+  });
+
   it("fails cleanly when GITHUB_TOKEN is missing", async () => {
     await expect(
       fetchContributionSnapshot({
@@ -124,7 +133,7 @@ describe("fetchContributionSnapshot", () => {
     }
   });
 
-  it("normalizes calendar weeks into a ContributionSnapshot for a valid Fine-Grained PAT", async () => {
+  it("normalizes calendar, activity counts, and repo languages for a valid Fine-Grained PAT", async () => {
     const mockFetch: typeof fetch = async () =>
       new Response(
         JSON.stringify({
@@ -134,6 +143,12 @@ describe("fetchContributionSnapshot", () => {
               name: "The Octocat",
               contributionsCollection: {
                 hasAnyRestrictedContributions: true,
+                restrictedContributionsCount: 3,
+                totalCommitContributions: 11,
+                totalPullRequestContributions: 2,
+                totalIssueContributions: 1,
+                totalPullRequestReviewContributions: 4,
+                totalRepositoryContributions: 1,
                 contributionCalendar: {
                   weeks: [
                     {
@@ -149,6 +164,29 @@ describe("fetchContributionSnapshot", () => {
                     },
                   ],
                 },
+                commitContributionsByRepository: [
+                  {
+                    contributions: { totalCount: 11 },
+                    repository: {
+                      nameWithOwner: "octocat/hello-world",
+                      url: "https://github.com/octocat/hello-world",
+                      isPrivate: false,
+                      primaryLanguage: { name: "TypeScript", color: "#3178c6" },
+                      languages: {
+                        edges: [
+                          {
+                            size: 8000,
+                            node: { name: "TypeScript", color: "#3178c6" },
+                          },
+                          {
+                            size: 2000,
+                            node: { name: "CSS", color: "#563d7c" },
+                          },
+                        ],
+                      },
+                    },
+                  },
+                ],
               },
             },
           },
@@ -176,7 +214,63 @@ describe("fetchContributionSnapshot", () => {
         { date: "2026-01-02", count: 0 },
         { date: "2026-01-03", count: 7 },
       ],
+      activityCounts: {
+        commits: 11,
+        pullRequests: 2,
+        issues: 1,
+        reviews: 4,
+        repositoriesCreated: 1,
+        restrictedContributions: 3,
+      },
+      repositories: [
+        {
+          nameWithOwner: "octocat/hello-world",
+          url: "https://github.com/octocat/hello-world",
+          isPrivate: false,
+          commits: 11,
+          primaryLanguage: { name: "TypeScript", color: "#3178c6" },
+          languages: [
+            { name: "TypeScript", color: "#3178c6", size: 8000 },
+            { name: "CSS", color: "#563d7c", size: 2000 },
+          ],
+        },
+      ],
     });
+  });
+
+  it("attaches a non-fatal warning for classic read-only PATs", async () => {
+    const mockFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            user: {
+              login: "octocat",
+              name: null,
+              contributionsCollection: {
+                hasAnyRestrictedContributions: false,
+                contributionCalendar: { weeks: [] },
+              },
+            },
+          },
+        }),
+        {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "x-oauth-scopes": "read:user",
+          },
+        },
+      );
+
+    const snapshot = await fetchContributionSnapshot({
+      username: "octocat",
+      year: 2026,
+      token: "ghp_classic_readonly",
+      fetchImpl: mockFetch,
+    });
+
+    expect(snapshot.warnings).toHaveLength(1);
+    expect(snapshot.warnings?.[0]).toMatch(/Fine-Grained PAT/i);
   });
 
   it("maps 401, 404 (GraphQL NOT_FOUND), and rate-limit responses cleanly", async () => {

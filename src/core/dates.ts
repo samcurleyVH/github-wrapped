@@ -16,6 +16,16 @@ export const MONTH_NAMES = [
   "December",
 ] as const;
 
+export const WEEKDAY_NAMES = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+] as const;
+
 export interface ParsedUtcDate {
   date: string;
   year: number;
@@ -27,6 +37,10 @@ export interface ParsedUtcDate {
 
 export function isLeapYear(year: number): boolean {
   return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+export function daysInYear(year: number): number {
+  return isLeapYear(year) ? 366 : 365;
 }
 
 export function daysInMonth(year: number, month: number): number {
@@ -41,6 +55,21 @@ export function daysInMonth(year: number, month: number): number {
     default:
       return 31;
   }
+}
+
+/**
+ * Returns the UTC weekday index (0 = Sunday .. 6 = Saturday) for a UTC day number.
+ * 1970-01-01 (dayNumber = 0) was a Thursday (4).
+ */
+export function dayOfWeekUtc(dayNumber: number): number {
+  return (((dayNumber + 4) % 7) + 7) % 7;
+}
+
+/**
+ * Converts a UTC day number (whole days since 1970-01-01) back to YYYY-MM-DD.
+ */
+export function formatDayNumberUtc(dayNumber: number): string {
+  return new Date(dayNumber * MS_PER_UTC_DAY).toISOString().slice(0, 10);
 }
 
 /**
